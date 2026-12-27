@@ -60,4 +60,4 @@ Move your mouse or tap the screen to reveal the control bar:
 
 ## License
 
-This project is open for free use and modification (e.g., under the [MIT License](https://opensource.org/licenses/MIT)).
+This project is open for free use and modification (e.g., under the GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007)).
