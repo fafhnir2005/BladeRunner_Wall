@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generative Lichtwand – 4x4 LED Panel Raster</title>
+    <!-- Tailwind CSS für das UI-Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #ffffff;
+        }
+
+        /* Das Haupt-Canvas füllt den gesamten Bildschirm */
+        #lightwallCanvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: default;
+        }
+
+        /* Sanfte Ein- und Ausblend-Animation für die Steuerleiste */
+        #controlBar {
+            transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        #controlBar.hidden-bar {
+            opacity: 0;
+            transform: translate(-50%, 24px);
+            pointer-events: none;
+        }
+
+        /* Dezenter Toggle-Button für Mobilgeräte / schnellen Zugriff */
+        #toggleUiBtn {
+            transition: opacity 0.3s ease, background-color 0.2s ease;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        /* Custom Styling für die Range-Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.18);
+            height: 4px;
+            border-radius: 999px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #ffaa44;
+            box-shadow: 0 0 10px rgba(255, 170, 68, 0.8);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border: none;
+            border-radius: 50%;
+            background: #ffaa44;
+            box-shadow: 0 0 10px rgba(255, 170, 68, 0.8);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Bildschirmfüllendes Canvas für die Lichtwand -->
+    <canvas id="lightwallCanvas"></canvas>
+
+    <!-- Kleiner Button oben rechts (erscheint bei Inaktivität als dezenter Anker für Touch/Maus) -->
+    <button id="toggleUiBtn" title="Steuerung ein-/ausblenden"
+        class="fixed bottom-4 right-4 z-30 p-2.5 rounded-full bg-black/50 hover:bg-neutral-800/80 border border-white/15 text-white/70 hover:text-white opacity-40 hover:opacity-100">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+    </button>
+
+    <!-- Dezente, halbtransparente Steuerleiste am unteren Rand -->
+    <div id="controlBar" class="hidden-bar fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-[94vw] max-w-4xl px-4 py-3 sm:px-6 sm:py-3.5 rounded-2xl bg-neutral-950/80 border border-white/15 shadow-2xl flex flex-wrap items-center justify-between gap-3 sm:gap-5 text-xs sm:text-sm">
+        
+        <!-- Play / Pause Button -->
+        <button id="playPauseBtn" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-medium transition-colors cursor-pointer">
+            <span id="playIcon" class="hidden">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            </span>
+            <span id="pauseIcon">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+            </span>
+            <span id="playPauseText">Pause</span>
+        </button>
+
+        <!-- Regler für Geschwindigkeit -->
+        <div class="flex items-center gap-2.5 flex-1 min-w-[130px]">
+            <label for="speedSlider" class="text-white/70 whitespace-nowrap">Tempo</label>
+            <input id="speedSlider" type="range" min="0.1" max="3.0" step="0.1" value="1.0" class="w-full">
+        </div>
+
+        <!-- Regler für Dynamik / Atmung (verdrängende Segmenthöhen) -->
+        <div class="flex items-center gap-2.5 flex-1 min-w-[130px]">
+            <label for="dynamicsSlider" class="text-white/70 whitespace-nowrap">Atmung</label>
+            <input id="dynamicsSlider" type="range" min="0.0" max="1.8" step="0.05" value="1.15" class="w-full">
+        </div>
+
+        <!-- Regler für Glow-Intensität -->
+        <div class="flex items-center gap-2.5 flex-1 min-w-[130px]">
+            <label for="glowSlider" class="text-white/70 whitespace-nowrap">Glow</label>
+            <input id="glowSlider" type="range" min="0.0" max="2.8" step="0.05" value="1.55" class="w-full">
+        </div>
+
+        <!-- Variables Raster: Breite x Höhe -->
+        <div class="flex items-center gap-1.5">
+            <label for="gridColsSelect" class="text-white/70 hidden sm:inline">Raster</label>
+            <select id="gridColsSelect" title="Spalten (Breite)" class="bg-neutral-900/90 text-white border border-white/15 rounded-xl px-2 py-1.5 outline-none cursor-pointer hover:border-white/30">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+                <option value="10">10</option>
+                <option value="12">12</option>
+                <option value="16">16</option>
+                <option value="24">24</option>
+                <option value="32">32</option>
+            </select>
+            <span class="text-white/40">×</span>
+            <select id="gridRowsSelect" title="Reihen (Höhe)" class="bg-neutral-900/90 text-white border border-white/15 rounded-xl px-2 py-1.5 outline-none cursor-pointer hover:border-white/30">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+                <option value="10">10</option>
+                <option value="12">12</option>
+                <option value="16">16</option>
+                <option value="24">24</option>
+                <option value="32">32</option>
+            </select>
+        </div>
+
+        <!-- Farbschema-Auswahl -->
+        <div class="flex items-center gap-2">
+            <label for="paletteSelect" class="text-white/70 hidden sm:inline">Farben</label>
+            <select id="paletteSelect" class="bg-neutral-900/90 text-white border border-white/15 rounded-xl px-2.5 py-1.5 outline-none cursor-pointer hover:border-white/30">
+                <option value="warm" selected>Warm / Retro-Neon</option>
+                <option value="cyber">Kühl / Cyberpunk</option>
+                <option value="amber">Monochrom-Bernstein</option>
+            </select>
+        </div>
+
+        <!-- Vollbild-Button -->
+        <button id="fullscreenBtn" title="Vollbild umschalten" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white/90 transition-colors cursor-pointer">
+            <svg id="fsExpandIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+            <svg id="fsCollapseIcon" class="hidden" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 14 10 14 10 20"></polyline>
+                <polyline points="20 10 14 10 14 4"></polyline>
+                <line x1="14" y1="10" x2="21" y2="3"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+        </button>
+    </div>
+
+    <script>
+        /**
+         * Generative Lichtwand-Animation (HTML5 Canvas)
+         * Simuliert ein N×N-Panel-Raster aus leuchtenden, horizontalen LED-/Neon-Segmenten
+         * mit weichem Bloom-Glow-Effekt (Multi-Pass über ein Offscreen-Glow-Canvas für hohe FPS).
+         */
+
+        const canvas = document.getElementById('lightwallCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // Offscreen-Canvas für den weichen, performanten Bloom-/Glow-Effekt
+        const glowCanvas = document.createElement('canvas');
+        const glowCtx = glowCanvas.getContext('2d');
+
+        // UI-Elemente
+        const controlBar = document.getElementById('controlBar');
+        const toggleUiBtn = document.getElementById('toggleUiBtn');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playIcon = document.getElementById('playIcon');
+        const pauseIcon = document.getElementById('pauseIcon');
+        const playPauseText = document.getElementById('playPauseText');
+        const speedSlider = document.getElementById('speedSlider');
+        const dynamicsSlider = document.getElementById('dynamicsSlider');
+        const glowSlider = document.getElementById('glowSlider');
+        const gridColsSelect = document.getElementById('gridColsSelect');
+        const gridRowsSelect = document.getElementById('gridRowsSelect');
+        const paletteSelect = document.getElementById('paletteSelect');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const fsExpandIcon = document.getElementById('fsExpandIcon');
+        const fsCollapseIcon = document.getElementById('fsCollapseIcon');
+
+        // Zustand der Anwendung
+        const state = {
+            isPlaying: true,
+            speed: 1.0,
+            dynamics: 1.15,       // Stärke der verdrängenden Höhen-Atmung
+            glowIntensity: 1.55,
+            gridCols: 4,          // Panel-Anzahl horizontal (Breite)
+            gridRows: 4,          // Panel-Anzahl vertikal (Höhe)
+            colsPerPanel: 4,      // 4 Spalten pro Panel
+            minRowsPerCol: 10,    // 10 bis 14 Segmente pro Spalte
+            maxRowsPerCol: 14,
+            paletteKey: 'warm',
+            width: window.innerWidth,
+            height: window.innerHeight,
+            lastTime: 0,
+            simTime: 0,
+            uiTimer: null,
+            isUiPinned: false
+        };
+
+        /**
+         * Farbpaletten als HSL/RGB-Definitionen mit Gewichtung für ein authentisches Bild.
+         * Format: { r, g, b, weight }
+         */
+        const PALETTES = {
+            warm: [
+                { r: 255, g: 0,   b: 0,   weight: 18 }, // Reines Knallrot
+                { r: 255, g: 45,  b: 0,   weight: 18 }, // Neon-Rotorange
+                { r: 255, g: 110, b: 0,   weight: 22 }, // Knalliges Orange
+                { r: 255, g: 175, b: 0,   weight: 20 }, // Intensives Bernstein
+                { r: 255, g: 225, b: 0,   weight: 14 }, // Reines Goldgelb
+                { r: 255, g: 245, b: 140, weight: 8  }, // Heißes Gelb-Highlight
+                { r: 255, g: 0,   b: 140, weight: 9  }, // Akzent: Neon-Magenta
+                { r: 160, g: 0,   b: 255, weight: 6  }, // Akzent: Elektro-Violett
+                { r: 0,   g: 80,  b: 255, weight: 6  }, // Akzent: Ultramarinblau
+                { r: 0,   g: 230, b: 255, weight: 5  }  // Akzent: Neon-Cyan
+            ],
+            cyber: [
+                { r: 0,   g: 245, b: 255, weight: 22 }, // Neon Cyan
+                { r: 0,   g: 95,  b: 255, weight: 20 }, // Elektrisches Blau
+                { r: 155, g: 0,   b: 255, weight: 18 }, // Knall-Violett
+                { r: 255, g: 0,   b: 165, weight: 18 }, // Hot Pink / Magenta
+                { r: 0,   g: 255, b: 145, weight: 12 }, // Mint-Neon
+                { r: 210, g: 250, b: 255, weight: 6  }  // Eisweiß Highlight
+            ],
+            amber: [
+                { r: 180, g: 25,  b: 0,   weight: 16 }, // Tiefes Glühendes Kupfer
+                { r: 255, g: 60,  b: 0,   weight: 20 }, // Knall-Rostorange
+                { r: 255, g: 125, b: 0,   weight: 24 }, // Sattes Bernstein
+                { r: 255, g: 190, b: 0,   weight: 22 }, // Reines Gold-Amber
+                { r: 255, g: 230, b: 40,  weight: 12 }, // Leuchtendes Gold
+                { r: 255, g: 250, b: 170, weight: 6  }  // Glühfaden-Goldweiß
+            ]
+        };
+
+        // Struktur: Array von Panels, jedes Panel enthält 4 Spalten mit eigenen Segment-Arrays
+        let panels = [];
+
+        /**
+         * Sanfte Easing-Funktion für weiche Farb- und Helligkeitsübergänge.
+         */
+        function easeInOutQuad(t) {
+            return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        }
+
+        /**
+         * Passt die Canvas- und Offscreen-Glow-Canvas-Größe an das Fenster an.
+         */
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            state.width = window.innerWidth;
+            state.height = window.innerHeight;
+
+            canvas.width = Math.floor(state.width * dpr);
+            canvas.height = Math.floor(state.height * dpr);
+            canvas.style.width = `${state.width}px`;
+            canvas.style.height = `${state.height}px`;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            // Glow-Canvas stark herunterskalieren für weichen, schnellen Bloom-Effekt
+            glowCanvas.width = Math.max(64, Math.floor(state.width * 0.25));
+            glowCanvas.height = Math.max(64, Math.floor(state.height * 0.25));
+        }
+
+        /**
+         * Wählt eine zufällige Farbe anhand der Gewichtungen aus der aktuellen Palette.
+         */
+        function pickWeightedColor(paletteKey) {
+            const list = PALETTES[paletteKey] || PALETTES.warm;
+            let totalWeight = 0;
+            for (let i = 0; i < list.length; i++) totalWeight += list[i].weight;
+
+            let rand = Math.random() * totalWeight;
+            for (let i = 0; i < list.length; i++) {
+                rand -= list[i].weight;
+                if (rand <= 0) return list[i];
+            }
+            return list[0];
+        }
+
+        /**
+         * Erzeugt die verschachtelte Datenstruktur: Panels -> Spalten -> Segmente.
+         * Jede Spalte hat eine variable Anzahl an Segmenten (10 bis 14),
+         * die ihre Höhe dynamisch untereinander aufteilen (Zero-Sum).
+         */
+        function initSegments() {
+            panels = [];
+            const totalPanels = state.gridCols * state.gridRows;
+
+            for (let p = 0; p < totalPanels; p++) {
+                const panelRow = Math.floor(p / state.gridCols);
+                const panelCol = p % state.gridCols;
+                const columns = [];
+
+                for (let c = 0; c < state.colsPerPanel; c++) {
+                    const rowCount = state.minRowsPerCol + Math.floor(Math.random() * (state.maxRowsPerCol - state.minRowsPerCol + 1));
+                    const segs = [];
+
+                    for (let r = 0; r < rowCount; r++) {
+                        const startCol = pickWeightedColor(state.paletteKey);
+                        const targetCol = pickWeightedColor(state.paletteKey);
+
+                        const startBright = Math.random() < 0.2 ? 0.12 + Math.random() * 0.25 : 0.45 + Math.random() * 0.55;
+                        const targetBright = Math.random() < 0.2 ? 0.08 + Math.random() * 0.25 : 0.4 + Math.random() * 0.6;
+                        const baseWeight = 0.6 + Math.random() * 0.85;
+                        const isGap = Math.random() < 0.36;
+
+                        segs.push({
+                            // Aktuelle Farbe (RGB)
+                            r: startCol.r, g: startCol.g, b: startCol.b,
+                            sr: startCol.r, sg: startCol.g, sb: startCol.b,
+                            tr: targetCol.r, tg: targetCol.g, tb: targetCol.b,
+                            // Helligkeit & Nachbar-Kopplungs-Energie
+                            brightness: isGap ? 0.0 : startBright,
+                            sBright: isGap ? 0.0 : startBright,
+                            tBright: isGap ? 0.0 : targetBright,
+                            isGap,                  // Wenn true, wird dieses Segment als dunkle Pause dargestellt
+                            gapScale: 0.46 + Math.random() * 0.40, // Deutlich mehr Luft oben/unten
+                            neighborEnergy: 0,      // Energie, die von Nachbarn übertragen wurde
+                            pulseEnergy: 0,         // Kurzer Expansions-/Helligkeits-Impuls
+                            // Dynamische Höhen-Gewichtung (Zero-Sum pro Spalte)
+                            baseWeight,
+                            weight: baseWeight,
+                            targetWeight: baseWeight,
+                            waveFreq: 0.45 + Math.random() * 0.9,
+                            wavePhase: Math.random() * Math.PI * 2,
+                            waveFreq2: 0.9 + Math.random() * 1.4,
+                            wavePhase2: Math.random() * Math.PI * 2,
+                            // Lichtblitz-Verschmelzung mit dem unteren Nachbarn
+                            mergeFlash: 0,
+                            // Flicker & Übergangszeit
+                            flickerPhase: Math.random() * Math.PI * 2,
+                            flickerAmp: 0.02 + Math.random() * 0.05,
+                            progress: Math.random(),
+                            duration: 0.8 + Math.random() * 2.6
+                        });
+                    }
+
+                    columns.push({
+                        segs,
+                        waveOffset: Math.random() * Math.PI * 2
+                    });
+                }
+
+                panels.push({ panelRow, panelCol, columns });
+            }
+        }
+
+        /**
+         * Aktualisiert Farben, Helligkeiten, dynamische Höhen und die
+         * Nachbar-Interaktion (Energieübertragung oben/unten & seitlich).
+         */
+        function update(dt) {
+            if (!state.isPlaying) return;
+            const step = dt * state.speed;
+            state.simTime += step;
+            const dyn = state.dynamics;
+
+            // 1. Segmente aktualisieren
+            for (let p = 0; p < panels.length; p++) {
+                const cols = panels[p].columns;
+                for (let c = 0; c < cols.length; c++) {
+                    const col = cols[c];
+                    const segs = col.segs;
+
+                    for (let r = 0; r < segs.length; r++) {
+                        const seg = segs[r];
+                        seg.progress += step / seg.duration;
+                        seg.flickerPhase += step * (5 + (r % 5) * 1.7);
+
+                        if (seg.progress >= 1) {
+                            seg.progress = 0;
+                            seg.sr = seg.r;
+                            seg.sg = seg.g;
+                            seg.sb = seg.b;
+                            seg.sBright = seg.brightness;
+
+                            const nextCol = pickWeightedColor(state.paletteKey);
+                            seg.tr = nextCol.r;
+                            seg.tg = nextCol.g;
+                            seg.tb = nextCol.b;
+
+                            // Dynamischer Wechsel + gelegentlicher Energie-Impuls oder schwarze Pause
+                            const roll = Math.random();
+                            if (roll < 0.38) {
+                                seg.tBright = 0.0;
+                                seg.isGap = true;
+                            } else if (roll < 0.48) {
+                                seg.tBright = 0.03 + Math.random() * 0.10;
+                                seg.isGap = false;
+                            } else if (roll > 0.84) {
+                                seg.tBright = 1.0 + Math.random() * 0.35;
+                                seg.isGap = false;
+                                seg.pulseEnergy = Math.min(1.7, seg.pulseEnergy + 0.9 + Math.random() * 0.6);
+                            } else {
+                                seg.tBright = 0.4 + Math.random() * 0.6;
+                                seg.isGap = false;
+                            }
+                            seg.duration = 0.65 + Math.random() * 2.8;
+                        }
+
+                        const t = easeInOutQuad(seg.progress);
+                        seg.r = seg.sr + (seg.tr - seg.sr) * t;
+                        seg.g = seg.sg + (seg.tg - seg.sg) * t;
+                        seg.b = seg.sb + (seg.tb - seg.sb) * t;
+                        seg.brightness = seg.sBright + (seg.tBright - seg.sBright) * t;
+
+                        // Energie-Impuls sanft abklingen lassen
+                        seg.pulseEnergy *= Math.pow(0.28, step);
+
+                        // Zufälliger spontaner "Atem-Impuls" auf einzelnen Segmenten
+                        if (Math.random() < 0.015 * step * 60 && dyn > 0.05) {
+                            seg.pulseEnergy = Math.min(1.8, seg.pulseEnergy + 0.35 + Math.random() * 0.75);
+                        }
+
+                        // Lichtblitz-Verschmelzung abklingen lassen & selten neu auslösen
+                        if (seg.mergeFlash > 0) {
+                            seg.mergeFlash = Math.max(0, seg.mergeFlash - step * 1.35);
+                        } else if (
+                            r < segs.length - 1 &&
+                            !seg.isGap &&
+                            !segs[r + 1].isGap &&
+                            seg.brightness > 0.45 &&
+                            Math.random() < 0.0022 * step * 60
+                        ) {
+                            seg.mergeFlash = 1.0;
+                            seg.pulseEnergy = Math.min(2.0, seg.pulseEnergy + 0.9);
+                            segs[r + 1].pulseEnergy = Math.min(2.0, segs[r + 1].pulseEnergy + 0.9);
+                        }
+
+                        // Kombinierte Sinus-/Cosinus-Wellen für organisches Dehnen & Stauchen
+                        const w1 = Math.sin(state.simTime * seg.waveFreq + seg.wavePhase + col.waveOffset);
+                        const w2 = Math.cos(state.simTime * seg.waveFreq2 + seg.wavePhase2 - r * 0.45);
+                        const combinedWave = (w1 * 0.62 + w2 * 0.38);
+
+                        // Zielgewicht kombiniert Grundgewicht, Welle, Energie-Impuls und Helligkeit
+                        const waveFactor = 1.0 + combinedWave * 0.62 * dyn;
+                        const energyBoost = (seg.pulseEnergy * 1.15 + seg.neighborEnergy * 0.55) * dyn;
+                        seg.targetWeight = Math.max(0.18, seg.baseWeight * waveFactor + energyBoost);
+
+                        // Sanfte Interpolation / Dämpfung der Höhe
+                        const lerpRate = 1.0 - Math.pow(0.015, step);
+                        seg.weight += (seg.targetWeight - seg.weight) * lerpRate;
+                    }
+                }
+
+                // 2. Nachbar-Interaktion: Helle / wachsende Segmente übertragen Energie
+                //    an ihre Nachbarn oben/unten und leicht gedämpft auf die Nachbarspalten
+                for (let c = 0; c < cols.length; c++) {
+                    const segs = cols[c].segs;
+                    for (let r = 0; r < segs.length; r++) {
+                        const seg = segs[r];
+                        const sourceEnergy = Math.max(0, seg.pulseEnergy + (seg.brightness - 0.65) * 0.45);
+
+                        let transfer = 0;
+                        // Direkte Nachbarn oben & unten
+                        if (r > 0) transfer += segs[r - 1].pulseEnergy * 0.36;
+                        if (r < segs.length - 1) transfer += segs[r + 1].pulseEnergy * 0.36;
+
+                        // Leicht gedämpfte Kopplung zu den Nachbarspalten (Wellen-Effekt)
+                        const normPos = r / Math.max(1, segs.length - 1);
+                        if (c > 0) {
+                            const leftSegs = cols[c - 1].segs;
+                            const lr = Math.min(leftSegs.length - 1, Math.round(normPos * (leftSegs.length - 1)));
+                            transfer += (leftSegs[lr].pulseEnergy * 0.2 + Math.max(0, leftSegs[lr].brightness - 0.7) * 0.15);
+                        }
+                        if (c < cols.length - 1) {
+                            const rightSegs = cols[c + 1].segs;
+                            const rr = Math.min(rightSegs.length - 1, Math.round(normPos * (rightSegs.length - 1)));
+                            transfer += (rightSegs[rr].pulseEnergy * 0.2 + Math.max(0, rightSegs[rr].brightness - 0.7) * 0.15);
+                        }
+
+                        // Sanftes Nachführen der übertragenen Nachbar-Energie
+                        const targetNE = Math.min(0.9, transfer + sourceEnergy * 0.08);
+                        seg.neighborEnergy += (targetNE - seg.neighborEnergy) * Math.min(1, step * 5.5);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Zeichnet das gesamte 4x4 (bzw. N×N) Panel-Raster mit dynamischen
+         * Zero-Sum-Segmenthöhen und mehrstufigem Glow-Effekt.
+         */
+        function render() {
+            const w = state.width;
+            const h = state.height;
+            const colsN = state.gridCols;
+            const rowsN = state.gridRows;
+
+            // Komplett schwarzer Hintergrund
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, w, h);
+
+            // Layout-Geometrie berechnen (unabhängige Breite & Höhe)
+            const outerPad = Math.max(6, Math.min(w, h) * 0.012);
+            const panelGap = Math.max(10, Math.min(w, h) * 0.024);
+            const panelW = (w - outerPad * 2 - panelGap * (colsN - 1)) / colsN;
+            const panelH = (h - outerPad * 2 - panelGap * (rowsN - 1)) / rowsN;
+
+            // Feine Trennlinien innerhalb eines Panels
+            const segGapX = Math.max(2, panelW * 0.014);
+            const segGapY = Math.max(2.5, panelH * 0.018);
+            const segW = (panelW - segGapX * (state.colsPerPanel - 1)) / state.colsPerPanel;
+
+            // Glow-Canvas vorbereiten
+            const useGlow = state.glowIntensity > 0.01;
+            const gw = glowCanvas.width;
+            const gh = glowCanvas.height;
+            const scaleX = gw / w;
+            const scaleY = gh / h;
+
+            if (useGlow) {
+                glowCtx.clearRect(0, 0, gw, gh);
+            }
+
+            // 1. Panels, Spalten und ihre dynamisch skalierten Segmente zeichnen
+            for (let p = 0; p < panels.length; p++) {
+                const panel = panels[p];
+                const px = outerPad + panel.panelCol * (panelW + panelGap);
+                const py = outerPad + panel.panelRow * (panelH + panelGap);
+
+                for (let c = 0; c < panel.columns.length; c++) {
+                    const segs = panel.columns[c].segs;
+                    const rowCount = segs.length;
+                    const x = px + c * (segW + segGapX);
+
+                    // Zero-Sum-Normierung: Gesamtgewicht dieser Spalte berechnen
+                    let totalWeight = 0;
+                    for (let r = 0; r < rowCount; r++) {
+                        totalWeight += segs[r].weight;
+                    }
+
+                    const availH = panelH - segGapY * (rowCount - 1);
+                    let curY = py;
+
+                    for (let r = 0; r < rowCount; r++) {
+                        const seg = segs[r];
+                        const segH = Math.max(2, (seg.weight / totalWeight) * availH);
+
+                        const flicker = 1 + Math.sin(seg.flickerPhase) * seg.flickerAmp;
+                        const energyLift = seg.pulseEnergy * 0.28 + seg.neighborEnergy * 0.22;
+                        const b = Math.max(0.0, Math.min(1.4, (seg.brightness + energyLift) * flicker));
+
+                        // Dunkle Pausen oder sehr kleine, schwache Elemente bewusst schwarz lassen für mehr Kontrast
+                        if (seg.isGap && b < 0.28) {
+                            curY += segH + segGapY;
+                            continue;
+                        }
+
+                        // Bei kleinen Elementen zusätzlichen schwarzen Abstand oben und unten einfügen
+                        const isSmall = segH < panelH * 0.065;
+                        const innerScale = isSmall ? Math.min(seg.gapScale, 0.56) : seg.gapScale;
+                        const drawH = Math.max(1.5, segH * innerScale);
+                        const drawY = curY + (segH - drawH) * 0.5;
+                        const segRadius = Math.max(1, Math.min(segW, drawH) * 0.18);
+
+                        // Farbwerte mit voller Sättigung und Helligkeit skalieren
+                        const edgeR = Math.min(255, Math.round(seg.r * b * 0.92));
+                        const edgeG = Math.min(255, Math.round(seg.g * b * 0.92));
+                        const edgeB = Math.min(255, Math.round(seg.b * b * 0.92));
+
+                        // Kräftiger, gesättigter Leuchtkern (weniger ins Weiß ausgewaschen)
+                        const coreMix = Math.min(0.48, Math.max(0.06, (b - 0.25) * 0.42));
+                        const coreR = Math.min(255, Math.round(seg.r * Math.max(1, b * 0.95) + (255 - seg.r) * coreMix));
+                        const coreG = Math.min(255, Math.round(seg.g * Math.max(1, b * 0.95) + (250 - seg.g) * coreMix));
+                        const coreB = Math.min(255, Math.round(seg.b * Math.max(1, b * 0.95) + (235 - seg.b) * coreMix));
+
+                        // Vertikaler Gradient (Leuchtstoffröhre / LED-Balken)
+                        const vGrad = ctx.createLinearGradient(x, drawY, x, drawY + drawH);
+                        vGrad.addColorStop(0.0, `rgb(${edgeR},${edgeG},${edgeB})`);
+                        vGrad.addColorStop(0.3, `rgb(${coreR},${coreG},${coreB})`);
+                        vGrad.addColorStop(0.7, `rgb(${coreR},${coreG},${coreB})`);
+                        vGrad.addColorStop(1.0, `rgb(${edgeR},${edgeG},${edgeB})`);
+
+                        ctx.fillStyle = vGrad;
+                        ctx.beginPath();
+                        if (ctx.roundRect) {
+                            ctx.roundRect(x, drawY, segW, drawH, segRadius);
+                        } else {
+                            ctx.rect(x, drawY, segW, drawH);
+                        }
+                        ctx.fill();
+
+                        // Subtiler horizontaler Glanz-Akzent im Inneren für mehr Tiefe
+                        if (b > 0.35 && drawH > 5) {
+                            const hGrad = ctx.createLinearGradient(x, drawY, x + segW, drawY);
+                            hGrad.addColorStop(0.0, 'rgba(0,0,0,0.22)');
+                            hGrad.addColorStop(0.22, 'rgba(255,255,255,0.08)');
+                            hGrad.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+                            hGrad.addColorStop(0.78, 'rgba(255,255,255,0.08)');
+                            hGrad.addColorStop(1.0, 'rgba(0,0,0,0.22)');
+                            ctx.fillStyle = hGrad;
+                            ctx.fill();
+                        }
+
+                        // Bloom-Pass auf dem herunterskalierten Offscreen-Canvas
+                        if (useGlow && b > 0.32) {
+                            glowCtx.fillStyle = `rgb(${Math.min(255, Math.round(seg.r * b))},${Math.min(255, Math.round(seg.g * b))},${Math.min(255, Math.round(seg.b * b))})`;
+                            glowCtx.fillRect(x * scaleX, drawY * scaleY, segW * scaleX, drawH * scaleY);
+                        }
+
+                        // Lichtblitz-Verschmelzung: überbrückt die Lücke zum unteren Nachbarn mit weißglühendem Kern
+                        if (seg.mergeFlash > 0.02 && r < rowCount - 1) {
+                            const nextSeg = segs[r + 1];
+                            const nextSegH = Math.max(2, (nextSeg.weight / totalWeight) * availH);
+                            const nextCenterY = curY + segH + segGapY + nextSegH * 0.5;
+                            const mergeTop = drawY;
+                            const mergeH = (nextCenterY + nextSegH * 0.35) - mergeTop;
+                            const flash = Math.pow(seg.mergeFlash, 0.7);
+
+                            const mGrad = ctx.createLinearGradient(x, mergeTop, x, mergeTop + mergeH);
+                            mGrad.addColorStop(0.0, `rgba(255,245,220,${flash * 0.35})`);
+                            mGrad.addColorStop(0.5, `rgba(255,255,245,${flash * 0.95})`);
+                            mGrad.addColorStop(1.0, `rgba(255,245,220,${flash * 0.35})`);
+                            ctx.fillStyle = mGrad;
+                            ctx.beginPath();
+                            if (ctx.roundRect) {
+                                ctx.roundRect(x, mergeTop, segW, mergeH, segRadius);
+                            } else {
+                                ctx.rect(x, mergeTop, segW, mergeH);
+                            }
+                            ctx.fill();
+
+                            if (useGlow) {
+                                glowCtx.fillStyle = `rgba(255,250,235,${Math.min(1, flash)})`;
+                                glowCtx.fillRect(x * scaleX, mergeTop * scaleY, segW * scaleX, mergeH * scaleY);
+                            }
+                        }
+
+                        curY += segH + segGapY;
+                    }
+                }
+            }
+
+            // 2. Feine Rahmen um jedes einzelne Panel
+            for (let r = 0; r < rowsN; r++) {
+                for (let c = 0; c < colsN; c++) {
+                    const px = outerPad + c * (panelW + panelGap);
+                    const py = outerPad + r * (panelH + panelGap);
+                    ctx.strokeStyle = 'rgba(255, 190, 110, 0.16)';
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeRect(px - 1, py - 1, panelW + 2, panelH + 2);
+                }
+            }
+
+            // 3. Mehrstufiger, intensiver Bloom- / Neon-Glow über additives Blending
+            if (useGlow) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.filter = `blur(${Math.round(8 * state.glowIntensity)}px)`;
+                ctx.globalAlpha = Math.min(0.95, 0.58 * state.glowIntensity);
+                ctx.drawImage(glowCanvas, 0, 0, w, h);
+
+                ctx.filter = `blur(${Math.round(20 * state.glowIntensity)}px)`;
+                ctx.globalAlpha = Math.min(0.65, 0.38 * state.glowIntensity);
+                ctx.drawImage(glowCanvas, 0, 0, w, h);
+
+                ctx.filter = `blur(${Math.round(38 * state.glowIntensity)}px)`;
+                ctx.globalAlpha = Math.min(0.45, 0.22 * state.glowIntensity);
+                ctx.drawImage(glowCanvas, 0, 0, w, h);
+                ctx.restore();
+            }
+        }
+
+        /**
+         * Haupt-Animationsschleife
+         */
+        function loop(timestamp) {
+            if (!state.lastTime) state.lastTime = timestamp;
+            const dt = Math.min((timestamp - state.lastTime) / 1000, 0.05);
+            state.lastTime = timestamp;
+
+            update(dt);
+            render();
+
+            requestAnimationFrame(loop);
+        }
+
+        /**
+         * Steuerung der Sichtbarkeit der unteren Steuerleiste
+         */
+        function showControls() {
+            controlBar.classList.remove('hidden-bar');
+            clearTimeout(state.uiTimer);
+            if (!state.isUiPinned) {
+                state.uiTimer = setTimeout(() => {
+                    controlBar.classList.add('hidden-bar');
+                }, 3200);
+            }
+        }
+
+        function toggleControls() {
+            if (controlBar.classList.contains('hidden-bar')) {
+                state.isUiPinned = true;
+                showControls();
+            } else {
+                state.isUiPinned = false;
+                clearTimeout(state.uiTimer);
+                controlBar.classList.add('hidden-bar');
+            }
+        }
+
+        // Event-Listener für Mausbewegung / Touch
+        window.addEventListener('mousemove', showControls);
+        window.addEventListener('touchstart', (e) => {
+            if (e.target === canvas) showControls();
+        }, { passive: true });
+        toggleUiBtn.addEventListener('click', toggleControls);
+
+        // Wenn die Maus über der Steuerleiste ist, bleibt sie sichtbar
+        controlBar.addEventListener('mouseenter', () => clearTimeout(state.uiTimer));
+        controlBar.addEventListener('mouseleave', () => {
+            if (!state.isUiPinned) showControls();
+        });
+
+        // Play / Pause Button
+        playPauseBtn.addEventListener('click', () => {
+            state.isPlaying = !state.isPlaying;
+            playIcon.classList.toggle('hidden', state.isPlaying);
+            pauseIcon.classList.toggle('hidden', !state.isPlaying);
+            playPauseText.textContent = state.isPlaying ? 'Pause' : 'Play';
+        });
+
+        // Geschwindigkeit
+        speedSlider.addEventListener('input', (e) => {
+            state.speed = parseFloat(e.target.value);
+        });
+
+        // Dynamik / Atmung
+        dynamicsSlider.addEventListener('input', (e) => {
+            state.dynamics = parseFloat(e.target.value);
+        });
+
+        // Glow-Intensität
+        glowSlider.addEventListener('input', (e) => {
+            state.glowIntensity = parseFloat(e.target.value);
+        });
+
+        // Variables Raster (Breite x Höhe)
+        gridColsSelect.addEventListener('change', (e) => {
+            state.gridCols = parseInt(e.target.value, 10);
+            initSegments();
+        });
+
+        gridRowsSelect.addEventListener('change', (e) => {
+            state.gridRows = parseInt(e.target.value, 10);
+            initSegments();
+        });
+
+        // Farbschema-Wechsel (sanfter Übergang zu den neuen Zielfarben)
+        paletteSelect.addEventListener('change', (e) => {
+            state.paletteKey = e.target.value;
+            for (let p = 0; p < panels.length; p++) {
+                const cols = panels[p].columns;
+                for (let c = 0; c < cols.length; c++) {
+                    const segs = cols[c].segs;
+                    for (let r = 0; r < segs.length; r++) {
+                        const seg = segs[r];
+                        seg.sr = seg.r;
+                        seg.sg = seg.g;
+                        seg.sb = seg.b;
+                        const next = pickWeightedColor(state.paletteKey);
+                        seg.tr = next.r;
+                        seg.tg = next.g;
+                        seg.tb = next.b;
+                        seg.progress = 0;
+                        seg.duration = 0.5 + Math.random() * 0.9;
+                    }
+                }
+            }
+        });
+
+        // Vollbild umschalten
+        fullscreenBtn.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+            const isFs = !!document.fullscreenElement;
+            fsExpandIcon.classList.toggle('hidden', isFs);
+            fsCollapseIcon.classList.toggle('hidden', !isFs);
+        });
+
+        // Fenstergröße aktualisieren
+        window.addEventListener('resize', resizeCanvas);
+
+        // Initialisierung nach dem Laden
+        window.onload = () => {
+            resizeCanvas();
+            initSegments();
+            requestAnimationFrame(loop);
+        };
+    </script>
+</body>
+</html>
